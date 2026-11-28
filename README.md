@@ -18,14 +18,16 @@
 
 ## What it checks
 
-| Check           | Fails when                                                                                           |
-| --------------- | ---------------------------------------------------------------------------------------------------- |
-| Required files  | `README.md`, `LICENSE` or `SECURITY.md` is missing at the root                                       |
-| Private files   | git tracks `.env`, an `.env.*.local` file, a `*.local.*` file or anything in a `.local/` folder      |
-| Markdown links  | a relative link, image or heading anchor leads nowhere (web addresses are not requested)             |
-| Commit messages | a new commit carries a tool signature: a no-reply co-author, a session link or a "Generated with" line |
+| Check          | Fails when                                                                                                                                                |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Required files | `README.md`, `LICENSE` or `SECURITY.md` is missing at the root                                                                                            |
+| Private files  | git tracks `.env`, an `.env.*.local` file, a `*.local.*` file or anything in a `.local/` folder                                                           |
+| Markdown links | a relative link, image or heading anchor leads nowhere (web addresses are not requested)                                                                  |
+| Commits        | a new commit has a tool's no-reply address as author or committer, or its message carries a no-reply co-author, a session link or a "Generated with" line |
+| Pull requests  | the title or description of a person's pull request carries one of those lines                                                                            |
 
 Only the commits in the pull request or push are read, so old history never blocks new work.
+A message typed while merging is read by the push run, after the merge.
 Co-authors with their own address are accepted.
 
 These are basic hygiene checks. They do not scan file contents for secrets, test the code or review security.
@@ -42,6 +44,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -78,6 +81,9 @@ Each line starting with `FAIL` names the file or commit and the problem.
   password or key, change that password or key too, because git history keeps the old copy.
 - **A commit message has a tool line:** for the newest commit, run `git commit --amend`, delete the line and
   push the branch again.
+- **A commit has a tool address:** set `git config user.name` and `git config user.email` to your own, run
+  `git commit --amend --reset-author` for the newest commit and push the branch again.
+- **The description has a tool line:** edit the pull request and delete the line. The check runs again.
 
 ## How it was built
 

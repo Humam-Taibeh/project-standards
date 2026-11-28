@@ -16,8 +16,8 @@ class Repo:
         self.root = root
         self.git("init", "-q", "-b", "main")
 
-    def git(self, *args: str) -> str:
-        identity = ["-c", "user.name=Tester", "-c", "user.email=tester@example.com",
+    def git(self, *args: str, email: str = "tester@example.com") -> str:
+        identity = ["-c", "user.name=Tester", "-c", f"user.email={email}",
                     "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
         done = subprocess.run(["git", "-C", str(self.root), *identity, *args],
                               capture_output=True, text=True, check=True)
@@ -105,6 +105,33 @@ class StandardsTest(unittest.TestCase):
             base = self.repo.git("rev-parse", "HEAD")
             self.repo.commit(message)
             self.assertEqual(len(self.problems(base)), 1, message)
+
+    def test_a_tool_as_author_fails(self):
+        self.repo.git("commit", "-q", "--allow-empty", "-m", "work",
+                      "--author", "A Tool <noreply@tool.example>")
+        self.assertEqual(len(self.problems(self.first)), 1)
+        self.assertIn("author", self.problems(self.first)[0])
+
+    def test_a_tool_as_author_and_committer_fails_twice(self):
+        self.repo.git("commit", "-q", "--allow-empty", "-m", "work", email="no-reply@tool.example")
+        self.assertEqual(len(self.problems(self.first)), 2)
+
+    def test_github_addresses_pass(self):
+        for email in ("noreply@github.com", "49699333+dependabot[bot]@users.noreply.github.com",
+                      "123+sam@users.noreply.github.com"):
+            self.repo.git("commit", "-q", "--allow-empty", "-m", "work", email=email)
+        self.assertEqual(self.problems(self.first), [])
+
+    def test_tool_lines_in_a_description_fail(self):
+        for text in ("Fix\r\n\r\n\U0001F916 Generated with [A Tool](https://tool.example)",
+                     "Fix\n\nhttps://tool.example/code/session_01Abc",
+                     "Fix\n\nCo-Authored-By: A Tool <noreply@tool.example>"):
+            found = standards.check(self.repo.root, "", "HEAD", text)
+            self.assertEqual(len(found), 1, text)
+
+    def test_an_ordinary_description_passes(self):
+        text = "Fix the report\n\nSee https://example.com/docs/session_handling for details."
+        self.assertEqual(standards.check(self.repo.root, "", "HEAD", text), [])
 
     def test_people_and_ordinary_words_pass(self):
         self.repo.commit("work\n\nCo-authored-by: Sam <123+sam@users.noreply.github.com>\n"
