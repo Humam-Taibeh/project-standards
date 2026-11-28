@@ -2,6 +2,8 @@
 
 <div align="center">
 
+<img src="docs/images/logo.svg" width="96" alt="Project Standards logo">
+
 # Project Standards
 
 **One set of basic checks that my public projects run on every pull request.**
