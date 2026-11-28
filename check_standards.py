@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -28,6 +29,10 @@ TOOL_LINES = (
     ('"Generated with" signature',
      re.compile(r"^\W*generated (?:with|by) \[[^\]]+\]\(https?://", re.IGNORECASE | re.MULTILINE)),
 )
+# A link to a tool session on its own line, as some tools add to pull request descriptions.
+SESSION_LINE = ("tool session link", re.compile(r"^\s*https?://\S+/session_\w+\s*$", re.IGNORECASE | re.MULTILINE))
+# A tool's mailbox used as a commit identity. GitHub's own addresses belong to web commits and bots.
+TOOL_ADDRESS = re.compile(r"^no-?reply@(?!(?:users\.noreply\.)?github\.com$)", re.IGNORECASE)
 
 
 def git(root: Path, *args: str) -> str:
@@ -137,24 +142,35 @@ def commit_exists(root: Path, sha: str) -> bool:
 
 
 def tool_signatures(root: Path, base: str, head: str) -> list[str]:
-    """Checks the messages of the new commits only, so old history never blocks new work."""
+    """Checks the new commits only, so old history never blocks new work."""
     if not commit_exists(root, head):
         head = "HEAD"
     revisions = [f"{base}..{head}"] if commit_exists(root, base) else ["-1", head]
     problems = []
-    for record in git(root, "log", "--format=%h%x00%B%x01", *revisions).split("\x01"):
-        sha, found, message = record.strip("\n").partition("\0")
-        if not found:
+    for record in git(root, "log", "--format=%h%x00%ae%x00%ce%x00%B%x01", *revisions).split("\x01"):
+        fields = record.strip("\n").split("\0", 3)
+        if len(fields) < 4:
             continue
+        sha, author, committer, message = fields
+        problems += [f"commit {sha}: its {role} is a tool address; commit with your own name and email"
+                     for role, address in (("author", author), ("committer", committer))
+                     if TOOL_ADDRESS.search(address)]
         problems += [f"commit {sha}: remove the {what} from its message"
                      for what, pattern in TOOL_LINES if pattern.search(message)]
     return problems
 
 
-def check(root: Path, base: str = "", head: str = "HEAD") -> list[str]:
+def description_signatures(text: str) -> list[str]:
+    """Checks a pull request title and description."""
+    text = text.replace("\r\n", "\n")
+    found = [what for what, pattern in (*TOOL_LINES, SESSION_LINE) if pattern.search(text)]
+    return [f"pull request description: remove the {what}" for what in dict.fromkeys(found)]
+
+
+def check(root: Path, base: str = "", head: str = "HEAD", description: str = "") -> list[str]:
     files = tracked_files(root)
     return (missing_files(files) + private_files(files) + broken_links(root, files)
-            + tool_signatures(root, base, head))
+            + tool_signatures(root, base, head) + description_signatures(description))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -163,7 +179,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", default="", help="commit before the new ones")
     parser.add_argument("--head", default="HEAD", help="newest commit to check")
     args = parser.parse_args(argv)
-    problems = check(args.root, args.base, args.head)
+    description = f"{os.environ.get('PR_TITLE', '')}\n{os.environ.get('PR_BODY', '')}"
+    problems = check(args.root, args.base, args.head, description)
     for problem in problems:
         print(f"FAIL  {problem}")
     print(f"{len(problems)} problem(s) found" if problems else "All project standards passed")
